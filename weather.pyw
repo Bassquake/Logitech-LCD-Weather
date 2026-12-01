@@ -26,10 +26,9 @@ import icons  # noqa: E402
 import metoffice  # noqa: E402
 import openmeteo  # noqa: E402
 import lcd as L  # noqa: E402
-from settings import CFG_PATH, CYCLE_OPTIONS, DEFAULT_CONFIG, PROVIDERS, load_cfg, save_cfg  # noqa: E402,F401
+from settings import CFG_PATH, CYCLE_OPTIONS, DEFAULT_CONFIG, PROVIDERS, VERSION, load_cfg, save_cfg  # noqa: E402,F401
 
 APP = 'Weather'
-VERSION = '1.0'   # keep in step with VER_NUM / VER_STR in bridge/launcher.rc
 LOG_DIR = os.path.join(os.environ.get('LOCALAPPDATA', '.'), APP)
 log = logging.getLogger('weather')
 
@@ -351,7 +350,7 @@ class App:
         per = 7
         top = max(0, min(self.sel - per // 2, len(options) - per))
         for i in range(top, min(len(options), top + per)):
-            y = 56 + (i - top) * 25
+            y = 54 + (i - top) * 24
             if i == self.sel:
                 d.rounded_rectangle((8, y - 2, W - 8, y + 22), 6, fill=(30, 130, 220))
             d.text((16, y), options[i], font=F_MID, fill=FG)
@@ -362,6 +361,8 @@ class App:
                 x = W - 16 - d.textlength(values[i], font=F_MID)
                 d.text((x, y), values[i], font=F_MID, fill=FG if i == self.sel else DIM)
         d.text((14, 224), 'OK select   Cancel back   Menu exit', font=F_SMALL, fill=DIM)
+        ver = f'v{VERSION}'
+        d.text((W - 10 - d.textlength(ver, font=F_SMALL), 224), ver, font=F_SMALL, fill=DIM)
 
 
 def exe_path():

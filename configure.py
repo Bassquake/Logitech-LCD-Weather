@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from tkinter import messagebox, ttk
 
-from settings import CYCLE_OPTIONS, PROVIDERS, load_cfg, save_cfg
+from settings import CYCLE_OPTIONS, PROVIDERS, VERSION, load_cfg, save_cfg
 
 GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search'
 UA = 'LCDWeather/1.0 (personal LCD applet)'
@@ -37,7 +37,7 @@ class Dialog:
         self.active = list(self.cfg['active_locations'])
         self.found = []
         root = self.root = tk.Tk()
-        root.title('Weather 1.0 - Configure')
+        root.title('Weather - Configure')
         root.resizable(False, False)
         pad = {'padx': 10, 'pady': 4}
         frm = ttk.Frame(root, padding=10)
@@ -107,8 +107,9 @@ class Dialog:
         ttk.Radiobutton(ub, text='Celsius', value='C', variable=self.units).pack(side='left')
         ttk.Radiobutton(ub, text='Fahrenheit', value='F', variable=self.units).pack(side='left', padx=12)
 
+        ttk.Label(frm, text=f'Version {VERSION}', foreground='gray').grid(row=8, column=0, sticky='sw', padx=10, pady=(12, 0))
         bb = ttk.Frame(frm)
-        bb.grid(row=8, column=0, columnspan=2, sticky='e', pady=(12, 0))
+        bb.grid(row=8, column=1, sticky='e', pady=(12, 0))
         ttk.Button(bb, text='Save', command=self.save).pack(side='left', padx=6)
         ttk.Button(bb, text='Cancel', command=root.destroy).pack(side='left')
 

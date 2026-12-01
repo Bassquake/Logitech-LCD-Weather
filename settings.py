@@ -7,6 +7,7 @@ import logging
 import os
 
 APP = 'Weather'
+VERSION = '1.0'   # keep in step with VER_NUM / VER_STR in bridge/launcher.rc
 CFG_DIR = os.path.join(os.environ.get('APPDATA', '.'), APP)
 CFG_PATH = os.path.join(CFG_DIR, 'config.json')
 log = logging.getLogger('weather.settings')
