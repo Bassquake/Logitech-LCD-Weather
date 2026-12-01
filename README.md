@@ -1,10 +1,12 @@
 # LCDWeather 1.0
 
 A "Weather" applet for the 320x240 colour LCD on SpacePilot Pro / G19 (Logitech GamePanel LCD Manager).
-Same design as LCDYouTube: `LCDWeather.exe` is a small launcher hosting Python and running `weather.pyw`;
+`LCDWeather.exe` is a small launcher hosting Python and running `weather.pyw`;
 `lglcd_bridge.dll` wraps the LCD SDK.
 
 ![Onscreen!](https://github.com/Bassquake/Logitech-LCD-Weather/blob/main/assets/20261201_181857.jpg)
+
+Simply copy LCDWeather.exe (as admin) from Releases to **C:\Program Files\Logitech\GamePanel Software\LCD Manager\Applets\**. LCD Manager lists it as "Weather" and starts it at login.
 
 ## Status 
 
