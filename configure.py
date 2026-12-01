@@ -37,7 +37,7 @@ class Dialog:
         self.active = list(self.cfg['active_locations'])
         self.found = []
         root = self.root = tk.Tk()
-        root.title('Weather - Configure')
+        root.title('Weather 1.0 - Configure')
         root.resizable(False, False)
         pad = {'padx': 10, 'pady': 4}
         frm = ttk.Frame(root, padding=10)
@@ -53,6 +53,13 @@ class Dialog:
         for key, _ in PROVIDERS:
             ttk.Radiobutton(box, text=notes.get(key, key), value=key, variable=self.provider,
                             command=self.update_state).pack(anchor='w')
+            if key == 'met':   # API key entry sits directly under the Met Office choice
+                kr = ttk.Frame(box)
+                kr.pack(anchor='w', padx=(24, 0), pady=(0, 2))
+                ttk.Label(kr, text='API key').pack(side='left')
+                self.key = tk.StringVar(value=self.cfg.get('met_office_api_key', ''))
+                self.key_entry = ttk.Entry(kr, textvariable=self.key, width=44)
+                self.key_entry.pack(side='left', padx=(8, 0))
 
         # --- places shown
         ttk.Label(frm, text='Places to show').grid(row=1, column=0, sticky='nw', **pad)
@@ -100,13 +107,8 @@ class Dialog:
         ttk.Radiobutton(ub, text='Celsius', value='C', variable=self.units).pack(side='left')
         ttk.Radiobutton(ub, text='Fahrenheit', value='F', variable=self.units).pack(side='left', padx=12)
 
-        ttk.Label(frm, text='Met Office API key').grid(row=8, column=0, sticky='w', **pad)
-        self.key = tk.StringVar(value=self.cfg.get('met_office_api_key', ''))
-        self.key_entry = ttk.Entry(frm, textvariable=self.key, width=52)
-        self.key_entry.grid(row=8, column=1, sticky='w', **pad)
-
         bb = ttk.Frame(frm)
-        bb.grid(row=9, column=0, columnspan=2, sticky='e', pady=(12, 0))
+        bb.grid(row=8, column=0, columnspan=2, sticky='e', pady=(12, 0))
         ttk.Button(bb, text='Save', command=self.save).pack(side='left', padx=6)
         ttk.Button(bb, text='Cancel', command=root.destroy).pack(side='left')
 

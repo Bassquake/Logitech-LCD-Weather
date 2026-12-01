@@ -29,6 +29,7 @@ import lcd as L  # noqa: E402
 from settings import CFG_PATH, CYCLE_OPTIONS, DEFAULT_CONFIG, PROVIDERS, load_cfg, save_cfg  # noqa: E402,F401
 
 APP = 'Weather'
+VERSION = '1.0'   # keep in step with VER_NUM / VER_STR in bridge/launcher.rc
 LOG_DIR = os.path.join(os.environ.get('LOCALAPPDATA', '.'), APP)
 log = logging.getLogger('weather')
 
@@ -404,7 +405,7 @@ def main():
         return
     lcd = L.Lcd(APP)
     app = App(load_cfg())
-    log.info('started')
+    log.info('started, version %s', VERSION)
     held, last_min, seen_cfg = 0, '', cfg_mtime()
     try:
         while True:
