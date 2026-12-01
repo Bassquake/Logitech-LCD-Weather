@@ -4,11 +4,17 @@ A "Weather" applet for the 320x240 colour LCD on SpacePilot Pro / G19 (Logitech 
 Same design as LCDYouTube: `LCDWeather.exe` is a small launcher hosting Python and running `weather.pyw`;
 `lglcd_bridge.dll` wraps the LCD SDK.
 
-**Status:** BBC Weather works: current conditions, feels-like, wind/humidity/rain chance and a 4-day
+![Onscreen!](https://github.com/Bassquake/Logitech-LCD-Weather/blob/main/assets/20261201_181857.jpg)
+
+## Status 
+
+BBC Weather works: current conditions, feels-like, wind/humidity/rain chance and a 4-day
 outlook, refreshed every 15 minutes (`bbc.py`, using the unofficial JSON endpoints behind bbc.co.uk/weather).
+
 The Met Office source (`metoffice.py`, Weather DataHub Global Spot API) needs a free API key from
 datahub.metoffice.gov.uk: put it in `met_office_api_key` in `config.json`. It refreshes every 30 minutes
 (free plan: 360 calls/day).
+
 A third source, Open-Meteo (`openmeteo.py`), needs no key: it uses the UK Met Office model by default
 (`open_meteo_model` in `config.json`; use `best_match` outside the UK). Settings (source, location, units) are on the LCD:
 OK or Menu opens them; they are saved to `%APPDATA%\Weather\config.json`, where you can also add locations
