@@ -1,0 +1,6 @@
+*.exe
+*.bak
+*.zip
+__pycache__/
+bridge/sdk/
+bridge/*.ico
