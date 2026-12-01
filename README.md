@@ -50,3 +50,10 @@ On the LCD, Settings > Places toggles places on/off. Met Office refreshes less o
 ## Pages
 On the main screen, Up/Down switch between the current conditions and the next 8 hours (time, icon, temperature,
 chance of rain). Left/Right (or the cycle timer) change place and keep the page you are on.
+
+## Portable release
+
+`bridge\build.cmd`, then `powershell -File package.ps1` builds `dist\LCDWeather-v<ver>.zip`: the launcher plus a
+`LCDWeather\` folder holding the scripts, `lglcd_bridge.dll`, Pillow and a trimmed Python runtime. If
+`LCDWeather\python\` sits next to the exe, the launcher uses it and ignores `Weather.ini`, so nothing else
+needs installing (only Logitech LCD Manager). On the target PC, unzip and run `Install.cmd` as administrator.

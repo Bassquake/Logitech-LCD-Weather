@@ -6,3 +6,4 @@ bridge/sdk/
 bridge/*.ico
 defaults.h
 lib/
+dist/
