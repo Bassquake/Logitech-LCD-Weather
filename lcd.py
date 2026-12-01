@@ -34,7 +34,7 @@ class Lcd:
         d.lcd_connect.argtypes = [ctypes.c_wchar_p, ctypes.c_int]
         d.lcd_update.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
         for f in (d.lcd_connect, d.lcd_open, d.lcd_update, d.lcd_buttons,
-                  d.lcd_take_notification, d.lcd_set_foreground):
+                  d.lcd_take_notification, d.lcd_set_foreground, d.lcd_take_configure):
             f.restype = ctypes.c_uint32
         self._name = ctypes.c_wchar_p(name)  # LCD Manager may keep the pointer
         self.opened = False
@@ -74,6 +74,9 @@ class Lcd:
 
     def notification(self):
         return self._dll.lcd_take_notification()
+
+    def configure_requested(self):
+        return bool(self._dll.lcd_take_configure())
 
     def foreground(self, yes):
         if self.try_open():

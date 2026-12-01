@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <stdio.h>
+#include "defaults.h"   /* DEFAULT_HOME / DEFAULT_SCRIPT, written by build.cmd */
 
 typedef int (*Py_MainFn)(int, wchar_t **);
 
@@ -44,12 +45,22 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, PWSTR cmdLine, int show)
             swprintf(ini, MAX_PATH, L"%s\\Weather\\Weather.ini", appdata);
     }
     swprintf(script, MAX_PATH, L"%sweather.pyw", dir);
+    if (GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES)
+        wcsncpy(script, DEFAULT_SCRIPT, MAX_PATH - 1);   /* build-time location of weather.pyw */
     GetPrivateProfileStringW(L"python", L"script", script, script, MAX_PATH, ini);
 
-    if (!GetPrivateProfileStringW(L"python", L"home", L"", home, MAX_PATH, ini) || !home[0]) {
-        swprintf(msg, 1024, L"Missing [python] home= in\n%s\n\nRun install.cmd.", ini);
-        fail(msg);
-        return 1;
+    home[0] = 0;
+    GetPrivateProfileStringW(L"python", L"home", L"", home, MAX_PATH, ini);
+    if (!home[0]) {
+        DWORD err = GetLastError();
+        if (GetFileAttributesW(DEFAULT_HOME L"\\python.exe") != INVALID_FILE_ATTRIBUTES) {
+            wcsncpy(home, DEFAULT_HOME, MAX_PATH - 1);   /* ini unreadable: use build-time Python */
+        } else {
+            swprintf(msg, 1024, L"Missing [python] home= in\n%s\n(ini attributes 0x%08lX, error %lu)\n\nRun install.cmd.",
+                     ini, GetFileAttributesW(ini), err);
+            fail(msg);
+            return 1;
+        }
     }
     if (GetFileAttributesW(script) == INVALID_FILE_ATTRIBUTES) {
         swprintf(msg, 1024, L"Cannot find\n%s\n\nSet [python] script= in\n%s", script, ini);

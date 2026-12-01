@@ -13,12 +13,16 @@ defensively (see _daily_field). significantWeatherCode uses the same 0-30 table 
 Returns the same dict shape as bbc.fetch().
 """
 import json
+import logging
 import os
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+log = logging.getLogger('weather.metoffice')
+LOG_DIR = os.path.join(os.environ.get('LOCALAPPDATA', '.'), 'Weather')
 BASE = 'https://data.hub.api.metoffice.gov.uk/sitespecific/v0/point/'
 UA = 'LCDWeather/1.0 (personal LCD applet)'
 
@@ -136,6 +140,30 @@ def parse(hourly_doc, daily_doc, units='C', now=None):
     }
 
 
+def _log_daily(daily, lat, lon, days):
+    r"""Record what the daily endpoint returned, so the field names can be checked.
+
+    Writes the latest raw response (no API key in it) to %LOCALAPPDATA%\Weather\metoffice_daily.json
+    and summarises it in weather.log.
+    """
+    series = _series(daily)[0] if daily else []
+    keys = sorted(series[0].keys()) if series else []
+    log.info('Met Office daily: %d entries, fields: %s', len(series), ', '.join(keys) or '(none)')
+    if series and not days:
+        log.warning('Met Office daily: entries returned but none matched the expected field names '
+                    '(max/min screen temperature, significantWeatherCode); see metoffice_daily.json')
+    elif days and any(d['max'] is None or d['min'] is None or d['wtype'] is None for d in days):
+        log.warning('Met Office daily: some max/min/weather code values were not found; first entry: %s',
+                    json.dumps(series[0]) if series else '')
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        with open(os.path.join(LOG_DIR, 'metoffice_daily.json'), 'w', encoding='utf-8') as f:
+            json.dump({'fetched': time.strftime('%Y-%m-%d %H:%M:%S'), 'latitude': lat, 'longitude': lon,
+                       'parsed_days': days, 'response': daily}, f, indent=2)
+    except OSError:
+        log.exception('writing metoffice_daily.json')
+
+
 def fetch(lat, lon, api_key, units='C'):
     key = api_key or os.environ.get('MET_OFFICE_API_KEY', '')
     if not key:
@@ -143,6 +171,13 @@ def fetch(lat, lon, api_key, units='C'):
     hourly = _get('hourly', lat, lon, key)
     try:
         daily = _get('daily', lat, lon, key)
-    except Exception:
+    except urllib.error.HTTPError as e:
         daily = {}
-    return parse(hourly, daily, units)
+        log.warning('Met Office daily request failed: HTTP %s %s %s', e.code, e.reason,
+                    e.read(300).decode('utf-8', 'replace'))
+    except Exception as e:
+        daily = {}
+        log.warning('Met Office daily request failed: %s', e)
+    out = parse(hourly, daily, units)
+    _log_daily(daily, lat, lon, out['days'])
+    return out

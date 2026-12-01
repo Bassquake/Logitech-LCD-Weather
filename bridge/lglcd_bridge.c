@@ -13,6 +13,7 @@ static int g_connection = LGLCD_INVALID_CONNECTION;
 static int g_device = LGLCD_INVALID_DEVICE;
 static volatile LONG g_buttons;
 static volatile LONG g_notify;      /* last notification code */
+static volatile LONG g_configure;   /* set when LCD Manager's Configure button is pressed */
 static lgLcdBitmap g_bmp;
 
 static DWORD WINAPI OnButtons(int device, DWORD buttons, const PVOID ctx)
@@ -27,6 +28,13 @@ static DWORD WINAPI OnNotify(int connection, const PVOID ctx, DWORD code,
 {
     (void)connection; (void)ctx; (void)p1; (void)p2; (void)p3; (void)p4;
     InterlockedExchange(&g_notify, (LONG)code);
+    return 0;
+}
+
+static DWORD WINAPI OnConfigure(int connection, const PVOID ctx)
+{
+    (void)connection; (void)ctx;
+    InterlockedExchange(&g_configure, 1);
     return 0;
 }
 
@@ -45,6 +53,7 @@ EXPORT DWORD lcd_connect(const wchar_t *friendlyName, BOOL autostartable)
     ctx.connection = LGLCD_INVALID_CONNECTION;
     ctx.dwAppletCapabilitiesSupported = LGLCD_APPLET_CAP_QVGA;
     ctx.onNotify.notificationCallback = OnNotify;
+    ctx.onConfigure.configCallback = OnConfigure;   /* enables the Configure button */
     rc = lgLcdConnectExW(&ctx);
     if (rc == ERROR_SUCCESS)
         g_connection = ctx.connection;
@@ -95,6 +104,12 @@ EXPORT DWORD lcd_buttons(void)
 EXPORT DWORD lcd_take_notification(void)
 {
     return (DWORD)InterlockedExchange(&g_notify, 0);
+}
+
+/* 1 once if Configure was pressed since the last call. */
+EXPORT DWORD lcd_take_configure(void)
+{
+    return (DWORD)InterlockedExchange(&g_configure, 0);
 }
 
 EXPORT DWORD lcd_set_foreground(BOOL yes)

@@ -8,25 +8,28 @@ Config: %APPDATA%\Weather\config.json
 Log:    %LOCALAPPDATA%\Weather\weather.log   (--debug logs button codes)
 """
 import ctypes
-import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
 
-from PIL import Image, ImageDraw, ImageFont
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, 'lib'))  # Pillow installed beside the script (see install.cmd)
+sys.path.insert(0, HERE)
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from PIL import Image, ImageDraw, ImageFont  # noqa: E402
+
 import bbc  # noqa: E402
 import icons  # noqa: E402
 import metoffice  # noqa: E402
+import openmeteo  # noqa: E402
 import lcd as L  # noqa: E402
+from settings import CFG_PATH, CYCLE_OPTIONS, DEFAULT_CONFIG, PROVIDERS, load_cfg, save_cfg  # noqa: E402,F401
 
 APP = 'Weather'
 LOG_DIR = os.path.join(os.environ.get('LOCALAPPDATA', '.'), APP)
-CFG_DIR = os.path.join(os.environ.get('APPDATA', '.'), APP)
-CFG_PATH = os.path.join(CFG_DIR, 'config.json')
 log = logging.getLogger('weather')
 
 W, H = L.WIDTH, L.HEIGHT
@@ -51,148 +54,174 @@ def to_bgra(img):
     return Image.merge('RGBA', (b, g, r, Image.new('L', img.size, 255))).tobytes()
 
 
-PROVIDERS = [
-    ('bbc', 'BBC Weather'),
-    ('met', 'Met Office'),
-]
-# name, GeoNames id (BBC Weather uses these), latitude/longitude (Met Office)
-DEFAULT_LOCATIONS = [
-    {'name': 'London', 'geonames': 2643743, 'lat': 51.5074, 'lon': -0.1278},
-    {'name': 'Birmingham', 'geonames': 2655603, 'lat': 52.4862, 'lon': -1.8904},
-    {'name': 'Manchester', 'geonames': 2643123, 'lat': 53.4808, 'lon': -2.2426},
-    {'name': 'Leeds', 'geonames': 2644688, 'lat': 53.8008, 'lon': -1.5491},
-    {'name': 'Newcastle', 'geonames': 2641673, 'lat': 54.9783, 'lon': -1.6178},
-    {'name': 'Bristol', 'geonames': 2654675, 'lat': 51.4545, 'lon': -2.5879},
-    {'name': 'Cardiff', 'geonames': 2653822, 'lat': 51.4816, 'lon': -3.1791},
-    {'name': 'Edinburgh', 'geonames': 2650225, 'lat': 55.9533, 'lon': -3.1883},
-    {'name': 'Glasgow', 'geonames': 2648579, 'lat': 55.8642, 'lon': -4.2518},
-    {'name': 'Belfast', 'geonames': 2655984, 'lat': 54.5973, 'lon': -5.9301},
-]
-DEFAULT_CONFIG = {
-    'provider': 'bbc',
-    'location': 'London',
-    'units': 'C',
-    'met_office_api_key': '',        # Met Office DataHub key, needed for the Met Office source
-    'locations': DEFAULT_LOCATIONS,  # add your own entries here
-}
-
-
-def load_cfg():
-    cfg = dict(DEFAULT_CONFIG)
-    try:
-        with open(CFG_PATH, encoding='utf-8') as f:
-            cfg.update(json.load(f))
-    except (OSError, ValueError):
-        pass
-    if not cfg.get('locations'):
-        cfg['locations'] = DEFAULT_LOCATIONS
-    return cfg
-
-
-def save_cfg(cfg):
-    try:
-        os.makedirs(CFG_DIR, exist_ok=True)
-        with open(CFG_PATH, 'w', encoding='utf-8') as f:
-            json.dump(cfg, f, indent=2)
-    except OSError:
-        log.exception('saving config')
-
-
 class App:
-    """Screens: 'main' (placeholder weather page), 'settings', and 'picker' (a list of options)."""
+    """Screens: 'main' (weather for the current place), 'settings', and 'picker' (a list of options).
+
+    With several active places the main screen cycles through them every cfg['cycle_secs'] seconds
+    (Left/Right on the main screen step through them by hand).
+    """
 
     def __init__(self, cfg):
         self.cfg = cfg
         self.screen = 'main'
-        self.picker = None      # (title, [(value, label)], on_pick)
+        self.picker = None      # (title, [(value, label)], on_pick, multi)
         self.sel = 0
         self.dirty = True
-        self.data = None          # normalised weather dict from a provider
-        self.error = None
+        self.cache = {}         # (provider, place, units) -> {'data', 'error', 'at'}
         self.fetching = False
-        self.fetched_at = 0.0
-        self.fetched_for = None   # (provider, location, units) the data belongs to
+        self.deadline = time.monotonic() + self.cfg['cycle_secs']
+        self.shown_left = None  # countdown value last drawn
 
-    def want(self):
-        return (self.cfg['provider'], self.cfg['location'], self.cfg['units'])
+    # ---- places
+    def active(self):
+        return [self.find(n) for n in self.cfg['active_locations']]
 
+    def find(self, name):
+        for loc in self.cfg['locations']:
+            if loc['name'] == name:
+                return loc
+        return self.cfg['locations'][0]
+
+    def location(self):
+        return self.find(self.cfg['location'])
+
+    def key_for(self, loc):
+        return (self.cfg['provider'], loc['name'], self.cfg['units'])
+
+    def entry(self):
+        return self.cache.get(self.key_for(self.location()))
+
+    def step(self, delta):
+        names = self.cfg['active_locations']
+        if len(names) > 1:
+            i = names.index(self.cfg['location']) if self.cfg['location'] in names else 0
+            self.cfg['location'] = names[(i + delta) % len(names)]
+        self.deadline = time.monotonic() + self.cfg['cycle_secs']
+        self.shown_left = None
+        self.dirty = True
+
+    def tick(self):
+        """Advance the cycle timer; redraw when the countdown changes."""
+        now = time.monotonic()
+        if self.screen != 'main' or len(self.cfg['active_locations']) < 2:
+            self.deadline = now + self.cfg['cycle_secs']
+            return
+        if now >= self.deadline:
+            self.step(1)
+        left = max(0, int(self.deadline - now + .999))
+        if left != self.shown_left:
+            self.shown_left = left
+            self.dirty = True
+
+    # ---- fetching
     def refresh_secs(self):
-        return 30 * 60 if self.cfg['provider'] == 'met' else REFRESH_SECS  # Met Office: 360 calls/day
+        if self.cfg['provider'] == 'met':   # free plan: 360 calls/day, 2 calls per refresh
+            return max(30 * 60, len(self.cfg['active_locations']) * 2 * 86400 / 300)
+        return REFRESH_SECS
 
     def maybe_refresh(self):
-        """Start a background fetch if the data is stale or the settings changed."""
+        """Start one background fetch for the next stale or missing place (current place first)."""
         if self.fetching:
             return
-        stale = time.monotonic() - self.fetched_at > (self.refresh_secs() if self.data else 60)
-        if self.fetched_for != self.want() or stale:
-            self.fetching = True
-            threading.Thread(target=self._fetch, args=(self.want(), self.location()), daemon=True).start()
+        cur = self.location()
+        order = [cur] + [loc for loc in self.active() if loc is not cur]
+        now = time.monotonic()
+        for loc in order:
+            e = self.cache.get(self.key_for(loc))
+            ttl = self.refresh_secs() if e and e['data'] else 60
+            if e is None or now - e['at'] > ttl:
+                self.fetching = True
+                threading.Thread(target=self._fetch, args=(self.key_for(loc), loc), daemon=True).start()
+                return
 
-    def _fetch(self, want, loc):
-        provider, _, units = want
+    def _fetch(self, key, loc):
+        provider, _, units = key
+        data = error = None
         try:
             if provider == 'bbc':
                 data = bbc.fetch(loc['geonames'], units)
+            elif provider == 'open':
+                data = openmeteo.fetch(loc['lat'], loc['lon'], units,
+                                       self.cfg.get('open_meteo_model', 'ukmo_seamless'))
             else:
                 data = metoffice.fetch(loc['lat'], loc['lon'], self.cfg.get('met_office_api_key', ''), units)
-            self.data, self.error = data, None
             log.info('fetched %s %s: %s', provider, loc['name'], data['temp'])
         except metoffice.MissingKey:
-            self.data, self.error = None, 'No Met Office API key'
+            error = 'No Met Office API key'
             log.warning('Met Office selected but met_office_api_key is empty in %s', CFG_PATH)
         except Exception as e:
             log.warning('fetch failed: %s', e)
-            self.error = 'Offline - ' + (str(e)[:40] or type(e).__name__)
-        finally:
-            if self.fetched_for != want:
-                self.data = self.data if self.error is None else None
-            self.fetched_for, self.fetched_at, self.fetching = want, time.monotonic(), False
-            self.dirty = True
+            error = 'Offline - ' + (str(e)[:40] or type(e).__name__)
+        old = self.cache.get(key)
+        # keep showing the last good data if a refresh fails
+        self.cache[key] = {'data': data or (old and old['data']), 'error': None if data else error,
+                           'at': time.monotonic()}
+        self.fetching = False
+        self.dirty = True
 
+    # ---- settings screens
     def provider_label(self):
         return dict(PROVIDERS).get(self.cfg['provider'], self.cfg['provider'])
 
+    def cycle_label(self):
+        return dict(CYCLE_OPTIONS).get(self.cfg['cycle_secs'], f"{self.cfg['cycle_secs']}s")
+
     def settings_rows(self):
+        n = len(self.cfg['active_locations'])
         rows = [('Weather source', self.provider_label()),
-                ('Location', self.cfg['location']),
+                ('Places', self.cfg['active_locations'][0] if n == 1 else f'{n} places'),
+                ('Cycle every', self.cycle_label() if n > 1 else 'n/a'),
                 ('Units', '°' + self.cfg['units'])]
         if self.cfg['provider'] == 'met':
             rows.append(('Met Office API key', 'set' if self.cfg['met_office_api_key'] else 'not set'))
         rows.append(('Back', ''))
         return rows
 
-    def open_picker(self, title, options, current, key):
+    def open_picker(self, title, options, current, key, multi=False):
         def on_pick(v):
             self.cfg[key] = v
-        self.picker = (title, options, on_pick)
-        self.sel = next((i for i, (v, _) in enumerate(options) if v == current), 0)
+        self.picker = (title, options, on_pick, multi)
+        self.sel = 0 if multi else next((i for i, (v, _) in enumerate(options) if v == current), 0)
         self.screen = 'picker'
 
-    def location(self):
-        for loc in self.cfg['locations']:
-            if loc['name'] == self.cfg['location']:
-                return loc
-        return self.cfg['locations'][0]
-
     # ---- input
+    def toggle_place(self, name):
+        act = self.cfg['active_locations']
+        if name in act:
+            if len(act) > 1:
+                act.remove(name)
+                if self.cfg['location'] == name:
+                    self.cfg['location'] = act[0]
+        else:
+            act.append(name)
+        order = [loc['name'] for loc in self.cfg['locations']]
+        act.sort(key=order.index)
+
     def activate(self):
         if self.screen == 'picker':
-            self.picker[2](self.picker[1][self.sel][0])
-            save_cfg(self.cfg)
-            self.screen, self.sel = 'settings', 0
+            title, options, on_pick, multi = self.picker
+            if multi:
+                self.toggle_place(options[self.sel][0])
+                save_cfg(self.cfg)
+            else:
+                on_pick(options[self.sel][0])
+                save_cfg(self.cfg)
+                self.screen, self.sel = 'settings', 0
         elif self.screen == 'settings':
             label = self.settings_rows()[self.sel][0]
             if label == 'Weather source':
                 self.open_picker('Weather source', PROVIDERS, self.cfg['provider'], 'provider')
-            elif label == 'Location':
+            elif label == 'Places':
                 opts = [(loc['name'], loc['name']) for loc in self.cfg['locations']]
-                self.open_picker('Location', opts, self.cfg['location'], 'location')
+                self.open_picker('Places (OK toggles)', opts, None, None, multi=True)
+            elif label == 'Cycle every' and len(self.cfg['active_locations']) > 1:
+                self.open_picker('Cycle every', list(CYCLE_OPTIONS), self.cfg['cycle_secs'], 'cycle_secs')
             elif label == 'Units':
                 self.open_picker('Units', [('C', 'Celsius (°C)'), ('F', 'Fahrenheit (°F)')],
                                  self.cfg['units'], 'units')
             elif label == 'Back':
                 self.screen = 'main'
-            # 'Met Office API key' is entered in config.json (no keyboard on the LCD)
+            # 'Met Office API key' is entered in the Configure dialog (no keyboard on the LCD)
         else:
             self.screen, self.sel = 'settings', 0
         self.dirty = True
@@ -203,9 +232,12 @@ class App:
         self.dirty = True
 
     def key(self, bit):
+        if self.screen == 'main' and bit in (L.BTN_LEFT, L.BTN_RIGHT):
+            self.step(1 if bit == L.BTN_RIGHT else -1)
+            return
         if bit == L.BTN_MENU:
             self.screen, self.sel = ('main', 0) if self.screen != 'main' else ('settings', 0)
-        elif bit in (L.BTN_OK, L.BTN_RIGHT):
+        elif bit == L.BTN_OK or (bit == L.BTN_RIGHT and self.screen != 'main'):
             self.activate()
         elif bit in (L.BTN_CANCEL, L.BTN_LEFT):
             self.back()
@@ -229,17 +261,29 @@ class App:
 
     def draw_main(self, d):
         u = '°' + self.cfg['units']
-        d.text((14, 8), self.location()['name'], font=F_MIDB, fill=FG)
+        names = self.cfg['active_locations']
         clock = time.strftime('%H:%M')
-        d.text((W - 14 - d.textlength(clock, font=F_MID), 8), clock, font=F_MID, fill=DIM)
-        data = self.data if self.fetched_for == self.want() else None
+        cw = d.textlength(clock, font=F_MID)
+        d.text((W - 14 - cw, 8), clock, font=F_MID, fill=DIM)
+        right = W - 14 - cw - 8
+        if len(names) > 1:
+            left = self.shown_left if self.shown_left is not None else self.cfg['cycle_secs']
+            cd = f"{left}s" if left < 60 else f"{left // 60}:{left % 60:02d}"
+            tag = f"{names.index(self.cfg['location']) + 1}/{len(names)}  {cd}"
+            d.text((right - d.textlength(tag, font=F_SMALL), 11), tag, font=F_SMALL, fill=DIM)
+            right -= d.textlength(tag, font=F_SMALL) + 8
+        name = self.location()['name']
+        while name and d.textlength(name, font=F_MIDB) > right - 14:
+            name = name[:-1]
+        d.text((14, 8), name, font=F_MIDB, fill=FG)
+        e = self.entry()
+        data = e and e['data']
         if not data:
-            msg = self.error or ('Loading ' + self.provider_label() + '...')
+            msg = (e and e['error']) or ('Loading ' + self.provider_label() + '...')
             d.text((14, 100), msg, font=F_MID, fill=FG)
             if msg == 'No Met Office API key':
-                d.text((14, 128), 'Add "met_office_api_key" to', font=F_SMALL, fill=DIM)
-                d.text((14, 144), r'%APPDATA%\Weather\config.json,', font=F_SMALL, fill=DIM)
-                d.text((14, 160), 'then restart the applet.', font=F_SMALL, fill=DIM)
+                d.text((14, 128), 'In LCD Manager, select Weather', font=F_SMALL, fill=DIM)
+                d.text((14, 144), 'and click Configure to enter one.', font=F_SMALL, fill=DIM)
             d.text((14, 212), 'OK or Menu: settings', font=F_SMALL, fill=DIM)
             return
         t = data['temp']
@@ -248,6 +292,9 @@ class App:
         d.text((14, 92), data['cond'] or '', font=F_MIDB, fill=FG)
         feels = f"Feels like {data['feels']}{u}" if data['feels'] is not None else ''
         d.text((14, 114), feels, font=F_MID, fill=DIM)
+        if data.get('sunrise') or data.get('sunset'):
+            sun = f"↑ {data.get('sunrise') or '--:--'}  ↓ {data.get('sunset') or '--:--'}"
+            d.text((W - 14 - d.textlength(sun, font=F_SMALL), 118), sun, font=F_SMALL, fill=(255, 205, 60))
         wind = f"{data['wind_dir'] or ''} {data['wind']} {data['wind_unit']}" if data['wind'] is not None else '-'
         rain = f"{data['precip']}%" if data['precip'] is not None else '-'
         hum = f"{data['humidity']}%" if data['humidity'] is not None else '-'
@@ -269,12 +316,14 @@ class App:
     def draw_list(self, d):
         if self.screen == 'picker':
             title, options = self.picker[0], [label for _, label in self.picker[1]]
-            values = [''] * len(options)
+            values, checks = [''] * len(options), set()
+            if self.picker[3]:   # multi-select: show which places are active
+                checks = {i for i, (v, _) in enumerate(self.picker[1]) if v in self.cfg['active_locations']}
         else:
             title = 'Settings'
             rows = self.settings_rows()
-            options, values = [r[0] for r in rows], [r[1] for r in rows]
-        d.text((14, 8), title, font=F_BIG, fill=FG)
+            options, values, checks = [r[0] for r in rows], [r[1] for r in rows], set()
+        d.text((14, 8), title, font=F_BIG if len(title) < 14 else F_MIDB, fill=FG)
         per = 7
         top = max(0, min(self.sel - per // 2, len(options) - per))
         for i in range(top, min(len(options), top + per)):
@@ -282,10 +331,34 @@ class App:
             if i == self.sel:
                 d.rounded_rectangle((8, y - 2, W - 8, y + 22), 6, fill=(30, 130, 220))
             d.text((16, y), options[i], font=F_MID, fill=FG)
+            if i in checks:   # drawn tick (the font has no check glyph)
+                x = W - 34
+                d.line([(x, y + 11), (x + 5, y + 17), (x + 15, y + 4)], fill=(120, 255, 140), width=3)
             if values[i]:
                 x = W - 16 - d.textlength(values[i], font=F_MID)
                 d.text((x, y), values[i], font=F_MID, fill=FG if i == self.sel else DIM)
         d.text((14, 224), 'OK select   Cancel back   Menu exit', font=F_SMALL, fill=DIM)
+
+
+def exe_path():
+    buf = ctypes.create_unicode_buffer(1024)
+    ctypes.windll.kernel32.GetModuleFileNameW(None, buf, 1024)
+    return buf.value
+
+
+def open_configure():
+    """Run the Configure dialog in its own process (Tk wants its own main thread)."""
+    try:
+        subprocess.Popen([exe_path(), '--configure'], close_fds=True)
+    except OSError:
+        log.exception('could not open the configure dialog')
+
+
+def cfg_mtime():
+    try:
+        return os.path.getmtime(CFG_PATH)
+    except OSError:
+        return 0.0
 
 
 def single_instance():
@@ -300,12 +373,16 @@ def main():
     if '--debug' in sys.argv:
         logging.getLogger().setLevel(logging.DEBUG)
         logging.getLogger().addHandler(logging.StreamHandler())
+    if '--configure' in sys.argv:
+        import configure
+        configure.main()
+        return
     if not single_instance():
         return
     lcd = L.Lcd(APP)
     app = App(load_cfg())
     log.info('started')
-    held, last_min = 0, ''
+    held, last_min, seen_cfg = 0, '', cfg_mtime()
     try:
         while True:
             note = lcd.notification()
@@ -317,12 +394,20 @@ def main():
                 lcd.reconnect()
                 app.dirty = True
                 continue
+            if lcd.configure_requested():
+                open_configure()
+            if cfg_mtime() != seen_cfg:   # saved by the Configure dialog
+                seen_cfg = cfg_mtime()
+                app.cfg = load_cfg()
+                app.screen, app.dirty = 'main', True
+                log.info('config reloaded')
             b = lcd.buttons()
             pressed, held = b & ~held, b
             for bit, name in L.BTN_NAMES.items():
                 if pressed & bit:
                     log.debug('button %s', name)
                     app.key(bit)
+            app.tick()
             app.maybe_refresh()
             minute = time.strftime('%H:%M')
             if minute != last_min:

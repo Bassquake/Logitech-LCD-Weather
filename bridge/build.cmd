@@ -16,6 +16,7 @@ call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul || exit /b 1
 pushd "%HERE%"
 cl /nologo /O2 /W3 /LD /I"%SDK%\Src" lglcd_bridge.c /Fe:..\lglcd_bridge.dll ^
    /link "%SDK%\Lib\x64\lglcd.lib" user32.lib advapi32.lib ole32.lib || (popd & exit /b 1)
+python make_defaults.py || (popd & exit /b 1)
 python make_icon.py || (popd & exit /b 1)
 rc /nologo /fo launcher.res launcher.rc || (popd & exit /b 1)
 cl /nologo /O2 /W3 /DUNICODE /D_UNICODE launcher.c launcher.res /Fe:..\LCDWeather.exe ^
