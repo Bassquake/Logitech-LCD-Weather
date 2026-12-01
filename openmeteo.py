@@ -33,7 +33,7 @@ def _get(lat, lon, units, model):
         'latitude': lat, 'longitude': lon, 'timezone': 'auto', 'forecast_days': 7,
         'current': 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,'
                    'pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
-        'hourly': 'precipitation_probability',
+        'hourly': 'precipitation_probability,temperature_2m,weather_code,is_day',
         'daily': 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,'
                  'sunrise,sunset',
         'temperature_unit': 'fahrenheit' if units == 'F' else 'celsius',
@@ -71,6 +71,15 @@ def parse(doc, units='C'):
             precip = p
             break
 
+    htimes = hourly.get('time', [])
+    start = next((i for i, t in enumerate(htimes) if t[:13] == hour), 0)
+    hours = []
+    for i in range(start, min(start + 12, len(htimes))):
+        _, hw = _code((hourly.get('weather_code') or [None] * len(htimes))[i],
+                      night=not (hourly.get('is_day') or [1] * len(htimes))[i])
+        hours.append({'label': htimes[i][11:16], 'temp': _r((hourly.get('temperature_2m') or [None] * len(htimes))[i]),
+                      'wtype': hw, 'precip': (hourly.get('precipitation_probability') or [None] * len(htimes))[i]})
+
     days = []
     n = len(daily.get('time', []))
     for i in range(n):
@@ -103,6 +112,7 @@ def parse(doc, units='C'):
         'sunrise': hhmm('sunrise'),
         'sunset': hhmm('sunset'),
         'days': days,
+        'hours': hours,
     }
 
 

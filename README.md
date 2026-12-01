@@ -38,3 +38,7 @@ time (1s, 5s, 10s, 1m, 10m, 30m, 1hr). With two or more, the main screen shows `
 in the header and moves to the next place when it reaches zero; Left/Right step through them by hand.
 On the LCD, Settings > Places toggles places on/off. Met Office refreshes less often as places are added
 (to stay under the free 360 calls/day).
+
+## Pages
+On the main screen, Up/Down switch between the current conditions and the next 8 hours (time, icon, temperature,
+chance of rain). Left/Right (or the cycle timer) change place and keep the page you are on.

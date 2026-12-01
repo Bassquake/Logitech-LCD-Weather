@@ -6,7 +6,7 @@ Uses the JSON endpoints behind bbc.co.uk/weather (unofficial, may change):
 
 fetch() returns a normalised dict the UI draws, so a Met Office provider can return the same shape:
   place, station, updated, temp, feels, cond, wtype, wind, wind_dir, gust, humidity, precip,
-  pressure, sunrise, sunset, days[{date, max, min, wtype, cond, precip}]   (temps in the requested unit)
+  pressure, sunrise, sunset, hours[{label, temp, wtype, precip}], days[{date, max, min, wtype, cond, precip}]   (temps in the requested unit)
 """
 import json
 import time
@@ -44,6 +44,9 @@ def fetch(geonames_id, units='C'):
     now_key = time.strftime('%Y-%m-%d %H:00')
     cur = next((h for h in hourly if f"{h['localDate']} {h['timeslot']}" >= now_key),
                hourly[0] if hourly else {})
+    idx = hourly.index(cur) if cur in hourly else 0
+    hours = [{'label': h['timeslot'], 'temp': h.get(f'temperature{u}'), 'wtype': h.get('weatherType'),
+              'precip': h.get('precipitationProbabilityInPercent')} for h in hourly[idx:idx + 12]]
     today = (fc.get('forecasts') or [{}])[0].get('summary', {}).get('report', {})
 
     o = (obs.get('observations') or [{}])[0]
@@ -68,4 +71,5 @@ def fetch(geonames_id, units='C'):
         'sunrise': today.get('sunrise'),
         'sunset': today.get('sunset'),
         'days': days,
+        'hours': hours,
     }

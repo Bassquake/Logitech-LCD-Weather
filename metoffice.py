@@ -99,6 +99,14 @@ def parse(hourly_doc, daily_doc, units='C', now=None):
     if not cur and hours:
         cur = hours[0]
 
+    idx = hours.index(cur) if cur in hours else 0
+    hour_list = []
+    for h in hours[idx:idx + 12]:
+        c = h.get('significantWeatherCode')
+        hour_list.append({'label': _parse_time(h['time']).astimezone().strftime('%H:%M'),
+                          'temp': _t(h.get('screenTemperature'), u), 'wtype': c,
+                          'precip': h.get('probOfPrecipitation')})
+
     today = time.strftime('%Y-%m-%d')
     days = []
     for d in _series(daily_doc)[0] if daily_doc else []:
@@ -137,6 +145,7 @@ def parse(hourly_doc, daily_doc, units='C', now=None):
         'sunrise': None,
         'sunset': None,
         'days': days,
+        'hours': hour_list,
     }
 
 

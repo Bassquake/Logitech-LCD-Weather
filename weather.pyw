@@ -70,7 +70,7 @@ class App:
         self.cache = {}         # (provider, place, units) -> {'data', 'error', 'at'}
         self.fetching = False
         self.deadline = time.monotonic() + self.cfg['cycle_secs']
-        self.shown_left = None  # countdown value last drawn
+        self.page = 'now'       # main-screen page: 'now' or 'hourly' (Up/Down switch)
 
     # ---- places
     def active(self):
@@ -97,21 +97,16 @@ class App:
             i = names.index(self.cfg['location']) if self.cfg['location'] in names else 0
             self.cfg['location'] = names[(i + delta) % len(names)]
         self.deadline = time.monotonic() + self.cfg['cycle_secs']
-        self.shown_left = None
         self.dirty = True
 
     def tick(self):
-        """Advance the cycle timer; redraw when the countdown changes."""
+        """Move to the next place when the cycle time is up."""
         now = time.monotonic()
         if self.screen != 'main' or len(self.cfg['active_locations']) < 2:
             self.deadline = now + self.cfg['cycle_secs']
             return
         if now >= self.deadline:
             self.step(1)
-        left = max(0, int(self.deadline - now + .999))
-        if left != self.shown_left:
-            self.shown_left = left
-            self.dirty = True
 
     # ---- fetching
     def refresh_secs(self):
@@ -235,6 +230,10 @@ class App:
         if self.screen == 'main' and bit in (L.BTN_LEFT, L.BTN_RIGHT):
             self.step(1 if bit == L.BTN_RIGHT else -1)
             return
+        if self.screen == 'main' and bit in (L.BTN_UP, L.BTN_DOWN):
+            self.page = 'hourly' if self.page == 'now' else 'now'
+            self.dirty = True
+            return
         if bit == L.BTN_MENU:
             self.screen, self.sel = ('main', 0) if self.screen != 'main' else ('settings', 0)
         elif bit == L.BTN_OK or (bit == L.BTN_RIGHT and self.screen != 'main'):
@@ -259,23 +258,24 @@ class App:
             self.draw_list(d)
         return to_bgra(img)
 
-    def draw_main(self, d):
-        u = '°' + self.cfg['units']
+    def draw_header(self, d):
         names = self.cfg['active_locations']
         clock = time.strftime('%H:%M')
         cw = d.textlength(clock, font=F_MID)
         d.text((W - 14 - cw, 8), clock, font=F_MID, fill=DIM)
         right = W - 14 - cw - 8
         if len(names) > 1:
-            left = self.shown_left if self.shown_left is not None else self.cfg['cycle_secs']
-            cd = f"{left}s" if left < 60 else f"{left // 60}:{left % 60:02d}"
-            tag = f"{names.index(self.cfg['location']) + 1}/{len(names)}  {cd}"
+            tag = f"{names.index(self.cfg['location']) + 1}/{len(names)}"
             d.text((right - d.textlength(tag, font=F_SMALL), 11), tag, font=F_SMALL, fill=DIM)
             right -= d.textlength(tag, font=F_SMALL) + 8
         name = self.location()['name']
         while name and d.textlength(name, font=F_MIDB) > right - 14:
             name = name[:-1]
         d.text((14, 8), name, font=F_MIDB, fill=FG)
+
+    def draw_main(self, d):
+        u = '°' + self.cfg['units']
+        self.draw_header(d)
         e = self.entry()
         data = e and e['data']
         if not data:
@@ -285,6 +285,9 @@ class App:
                 d.text((14, 128), 'In LCD Manager, select Weather', font=F_SMALL, fill=DIM)
                 d.text((14, 144), 'and click Configure to enter one.', font=F_SMALL, fill=DIM)
             d.text((14, 212), 'OK or Menu: settings', font=F_SMALL, fill=DIM)
+            return
+        if self.page == 'hourly':
+            self.draw_hourly(d, data, u)
             return
         t = data['temp']
         d.text((12, 24), f"{t}{u}" if t is not None else '--', font=F_TEMP, fill=FG)
@@ -312,6 +315,26 @@ class App:
             lo = f"{day['min']}°" if day['min'] is not None else '-'
             tx = f"{hi} {lo}"
             d.text((x + cw / 2 - d.textlength(tx, font=F_SMALL) / 2, 214), tx, font=F_SMALL, fill=DIM)
+
+    def draw_hourly(self, d, data, u):
+        """Next 8 hours as a 4x2 grid: time, icon, temperature, chance of rain."""
+        hours = data.get('hours') or []
+        if not hours:
+            d.text((14, 100), 'No hourly forecast available', font=F_MID, fill=FG)
+            return
+        cw, ch = (W - 16) // 4, 94
+        for i, h in enumerate(hours[:8]):
+            x, y = 8 + (i % 4) * cw, 34 + (i // 4) * (ch + 6)
+            d.rounded_rectangle((x + 2, y, x + cw - 2, y + ch), 8, fill=(20, 60, 110))
+            label = 'Now' if i == 0 and h['label'][:2] == time.strftime('%H') else h['label']
+            d.text((x + cw / 2 - d.textlength(label, font=F_SMALL) / 2, y + 4), label, font=F_SMALL, fill=FG)
+            icons.draw(d, h['wtype'], x + cw / 2 - 18, y + 20, 36)
+            t = f"{h['temp']}\u00b0" if h['temp'] is not None else '-'
+            d.text((x + cw / 2 - d.textlength(t, font=F_MIDB) / 2, y + 58), t, font=F_MIDB, fill=FG)
+            if h['precip'] is not None:
+                r = f"{h['precip']}%"
+                d.text((x + cw / 2 - d.textlength(r, font=F_SMALL) / 2, y + 77), r, font=F_SMALL,
+                       fill=(120, 190, 255))
 
     def draw_list(self, d):
         if self.screen == 'picker':
