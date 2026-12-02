@@ -1,4 +1,4 @@
-# LCDWeather 1.0
+# LCDWeather
 
 A "Weather" applet for the 320x240 colour LCD on the SpacePilot Pro (QVGA devices such as the G19 use the same
 interface, but are untested), running under Logitech GamePanel LCD Manager.
