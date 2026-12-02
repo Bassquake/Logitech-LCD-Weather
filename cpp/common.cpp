@@ -1,26 +1,11 @@
 #include "common.hpp"
-#include <winhttp.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdarg>
+#include <ctime>
 #include <mutex>
 
 bool g_debugLog = false;
-
-std::wstring widen(const std::string &s) {
-    if (s.empty()) return L"";
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
-    std::wstring w(n, 0);
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
-    return w;
-}
-
-std::string narrow(const std::wstring &w) {
-    if (w.empty()) return "";
-    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-    std::string s(n, 0);
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), &s[0], n, nullptr, nullptr);
-    return s;
-}
 
 std::string format(const char *fmt, ...) {
     va_list a, b;
@@ -34,81 +19,74 @@ std::string format(const char *fmt, ...) {
     return s;
 }
 
-std::wstring envVar(const wchar_t *name) {
-    DWORD n = GetEnvironmentVariableW(name, nullptr, 0);
-    if (!n) return L"";
-    std::wstring v(n, 0);
-    n = GetEnvironmentVariableW(name, &v[0], n);
-    v.resize(n);
-    return v;
+// ---- time
+uint64_t tickMs() {
+    using namespace std::chrono;
+    return (uint64_t)duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-static std::wstring appDir(const wchar_t *var) {
-    std::wstring base = envVar(var);
-    std::wstring dir = (base.empty() ? L"." : base) + L"\\Weather";
-    CreateDirectoryW(dir.c_str(), nullptr);
-    return dir;
+static LocalTime fromTm(const tm &t) {
+    return {t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec};
 }
 
-std::wstring configPath() { return appDir(L"APPDATA") + L"\\config.json"; }
-std::wstring logDir() { return appDir(L"LOCALAPPDATA"); }
-
-unsigned long long fileTime(const std::wstring &path) {
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return 0;
-    return ((unsigned long long)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
+LocalTime localNow() {
+    time_t now = time(nullptr);
+    tm t = {};
+#ifdef _WIN32
+    localtime_s(&t, &now);
+#else
+    localtime_r(&now, &t);
+#endif
+    return fromTm(t);
 }
 
-bool readFile(const std::wstring &path, std::string &out) {
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    out.clear();
-    char buf[8192];
-    DWORD got = 0;
-    BOOL ok;
-    while ((ok = ReadFile(h, buf, sizeof buf, &got, nullptr)) && got && out.size() < (8u << 20))
-        out.append(buf, got);
-    CloseHandle(h);
-    return ok != 0;
+LocalTime utcNow() {
+    time_t now = time(nullptr);
+    tm t = {};
+#ifdef _WIN32
+    gmtime_s(&t, &now);
+#else
+    gmtime_r(&now, &t);
+#endif
+    return fromTm(t);
 }
 
-// Written to a temporary file first so a reader never sees half a file.
-bool writeFile(const std::wstring &path, const std::string &data) {
-    std::wstring tmp = path + L".tmp";
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD put = 0;
-    BOOL ok = WriteFile(h, data.data(), (DWORD)data.size(), &put, nullptr) && put == data.size();
-    CloseHandle(h);
-    return ok && MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+bool utcToLocal(LocalTime &u) {
+    tm t = {};
+    t.tm_year = u.year - 1900; t.tm_mon = u.month - 1; t.tm_mday = u.day;
+    t.tm_hour = u.hour; t.tm_min = u.minute; t.tm_sec = u.second;
+#ifdef _WIN32
+    time_t when = _mkgmtime(&t);
+    if (when == (time_t)-1 || localtime_s(&t, &when)) return false;
+#else
+    time_t when = timegm(&t);
+    if (when == (time_t)-1 || !localtime_r(&when, &t)) return false;
+#endif
+    u = fromTm(t);
+    return true;
+}
+
+int weekdayOf(int y, int m, int d) {   // 0 = Sunday (Sakamoto's method)
+    static const int shift[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+    if (m < 1 || m > 12) return 0;
+    if (m < 3) y--;
+    return (y + y / 4 - y / 100 + y / 400 + shift[m - 1] + d) % 7;
 }
 
 // ---- logging
+static std::mutex logMutex;
 static void logLine(const char *level, const std::string &msg) {
-    static std::mutex m;
-    std::lock_guard<std::mutex> lock(m);
-    std::wstring path = logDir() + L"\\weather.log";
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a) && a.nFileSizeLow > (1u << 20))
-        MoveFileExW(path.c_str(), (path + L".old").c_str(), MOVEFILE_REPLACE_EXISTING);
-    HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                           OPEN_ALWAYS, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return;
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    std::string line = format("%04d-%02d-%02d %02d:%02d:%02d,%03d %s weather: %s\r\n", t.wYear, t.wMonth, t.wDay,
-                              t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, level, msg.c_str());
-    DWORD put;
-    WriteFile(h, line.data(), (DWORD)line.size(), &put, nullptr);
-    CloseHandle(h);
+    std::lock_guard<std::mutex> lock(logMutex);
+    const LocalTime t = localNow();
+    appendLog(format("%04d-%02d-%02d %02d:%02d:%02d %s weather: %s", t.year, t.month, t.day, t.hour, t.minute,
+                     t.second, level, msg.c_str()));
 }
 
 void logInfo(const std::string &msg) { logLine("INFO", msg); }
 void logWarn(const std::string &msg) { logLine("WARNING", msg); }
 void logDebug(const std::string &msg) { if (g_debugLog) logLine("DEBUG", msg); }
 
-// ---- HTTPS (WinHTTP, part of Windows)
+// ---- HTTP helpers
 std::string urlEncode(const std::string &s) {
     std::string o;
     for (unsigned char c : s) {
@@ -116,65 +94,6 @@ std::string urlEncode(const std::string &s) {
         else o += format("%%%02X", c);
     }
     return o;
-}
-
-HttpResponse httpsGet(const std::string &url, const std::vector<std::string> &headers, bool secret) {
-    HttpResponse r;
-    std::wstring wurl = widen(url);
-    URL_COMPONENTS u = {};
-    u.dwStructSize = sizeof u;
-    u.dwHostNameLength = u.dwUrlPathLength = u.dwExtraInfoLength = (DWORD)-1;
-    if (!WinHttpCrackUrl(wurl.c_str(), 0, 0, &u) || u.nScheme != INTERNET_SCHEME_HTTPS) {
-        r.error = "bad URL";
-        return r;
-    }
-    std::wstring host(u.lpszHostName, u.dwHostNameLength);
-    std::wstring path(u.lpszUrlPath, u.dwUrlPathLength + u.dwExtraInfoLength);
-
-    HINTERNET ses = nullptr, con = nullptr, req = nullptr;
-    auto fail = [&](const char *what) { r.status = 0; r.error = format("%s failed (error %lu)", what, GetLastError()); };
-    do {
-        ses = WinHttpOpen(L"LCDWeather/1.0 (personal LCD applet)", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-        if (!ses) { fail("WinHttpOpen"); break; }
-        WinHttpSetTimeouts(ses, 20000, 20000, 20000, 20000);
-        con = WinHttpConnect(ses, host.c_str(), u.nPort, 0);
-        if (!con) { fail("connect"); break; }
-        req = WinHttpOpenRequest(con, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                 WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-        if (!req) { fail("request"); break; }
-        DWORD decompress = WINHTTP_DECOMPRESSION_FLAG_GZIP;   // gzip only: WinHTTP chokes on some "deflate"
-        WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &decompress, sizeof decompress);
-        if (secret) {
-            DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-            WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
-        }
-        std::wstring extra;
-        for (const auto &h : headers) extra += widen(h) + L"\r\n";
-        if (!WinHttpSendRequest(req, extra.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : extra.c_str(),
-                                extra.empty() ? 0 : (DWORD)-1, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-            !WinHttpReceiveResponse(req, nullptr)) {
-            fail("network request");
-            break;
-        }
-        DWORD status = 0, len = sizeof status;
-        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-                            &status, &len, WINHTTP_NO_HEADER_INDEX);
-        r.status = (int)status;
-        for (;;) {
-            char buf[16384];
-            DWORD got = 0;
-            if (!WinHttpReadData(req, buf, sizeof buf, &got)) { fail("reading response"); break; }
-            if (!got) break;
-            r.body.append(buf, got);
-            if (r.body.size() > (8u << 20)) { r.status = 0; r.error = "response too large"; break; }
-        }
-        if (r.status && r.status != 200) r.error = format("HTTP %d", r.status);
-    } while (false);
-    if (req) WinHttpCloseHandle(req);
-    if (con) WinHttpCloseHandle(con);
-    if (ses) WinHttpCloseHandle(ses);
-    return r;
 }
 
 // ---- config
@@ -280,5 +199,5 @@ void saveConfig(Config &c) {
     c.raw.set("open_meteo_model", c.openMeteoModel);
     c.raw.set("met_office_api_key", c.metKey);
     c.raw.set("locations", locations);
-    if (!writeFile(configPath(), c.raw.dump())) logWarn(format("saving config failed (error %lu)", GetLastError()));
+    if (!writeFile(configPath(), c.raw.dump())) logWarn("saving config failed");
 }

@@ -1,5 +1,7 @@
 # LCDWeather
 
+Runs on Windows (described first) and on [Linux](#linux) (x64 and arm64).
+
 A "Weather" applet for the 320x240 colour LCD on the SpacePilot Pro (QVGA devices such as the G19 use the same
 interface, but are untested), running under Logitech GamePanel LCD Manager.
 
@@ -77,7 +79,7 @@ The Met Office key can also be supplied in the `MET_OFFICE_API_KEY` environment 
 **LCD Manager shows the wrong path for the applet.** It records the path of the exe that first registered. Stop the
 applet, right-click Weather in LCD Manager > Remove, then start the copy in the `Applets` folder.
 
-## Building
+## Building (Windows)
 
 Requirements: Visual Studio Build Tools with the C++ workload and Windows SDK, and LCD Manager installed (the build
 takes the Logitech LCD SDK from the zip that ships with it).
@@ -100,7 +102,56 @@ which builds `cpp\dist\LCDWeather-v<ver>\` (the exe and `Install.cmd`) and a zip
 | `main.cpp` | Entry point and main loop |
 | `app.cpp` | Screens, buttons, cycling and background fetching |
 | `providers.cpp` | BBC, Open-Meteo and Met Office |
-| `canvas.cpp` | Drawing and weather icons (GDI+) |
+| `canvas.cpp` | Drawing (GDI+) |
 | `configure.cpp`, `app.rc` | Configure dialog and resources |
 | `lcd.cpp` | Logitech LCD SDK |
-| `common.cpp`, `json.hpp` | HTTPS (WinHTTP), settings, logging and JSON |
+| `common.cpp`, `json.hpp` | Settings, logging, time and JSON |
+| `platform_win.cpp` | Files and HTTPS (WinHTTP) |
+| `icons.cpp`, `places.cpp` | Weather icons and place search |
+
+## Linux
+
+The same applet for x86_64 and arm64, running under the LCD Manager of
+[3DxLinux](https://github.com/Bassquake/3DxLinux) (`3dxlinux-lcdmgr`) on the SpacePilot Pro. The screens, buttons, weather
+sources and settings are as described above.
+
+Requirements: 3DxLinux with `3dxlinux-lcdmgr` running, glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 or
+newer), libcurl, and GTK 3 for the Configure dialog. Any desktop distribution normally has the last two.
+
+### Install
+
+Unpack the archive for your machine and run the installer (no root needed):
+
+```sh
+tar -xzf LCDWeather-v1.0-linux-x86_64.tar.gz
+./LCDWeather-v1.0-linux-x86_64/install.sh
+```
+
+It installs `~/.local/bin/lcdweather`, adds a "Weather LCD applet settings" menu entry and starts the applet, which
+registers itself with the LCD Manager to start automatically. `install.sh uninstall` removes it.
+
+Configure it from the LCD Manager (**Configure...**), the menu entry or `lcdweather --configure`. Settings are in
+`~/.config/Weather/config.json` (same format as Windows) and the log in `~/.local/state/Weather/weather.log`.
+`lcdweather --debug` also logs to the terminal.
+
+### Building (Linux)
+
+```sh
+sudo apt install build-essential g++-aarch64-linux-gnu   # the second only for arm64 on an x64 machine
+cd linux
+make release     # linux/dist/LCDWeather-v<ver>-linux-{x86_64,aarch64}.tar.gz and SHA256SUMS
+```
+
+From Windows with WSL, run `linux\build.cmd`. No development libraries are needed: libcurl and GTK are loaded when
+the applet runs.
+
+| Source file (`linux/`) | Purpose |
+|---|---|
+| `main_linux.cpp` | Entry point and main loop |
+| `lcd_linux.cpp`, `third_party/` | 3DxLinux's LCD applet library |
+| `canvas_linux.cpp`, `font_data.cpp` | Drawing, with embedded DejaVu Sans Condensed (`tools/gen_font.py` regenerates it) |
+| `platform_linux.cpp` | Files and HTTPS (libcurl) |
+| `configure_gtk.cpp` | Configure dialog |
+
+Everything else is shared with Windows, from `cpp/`.
+

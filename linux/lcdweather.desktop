@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Weather LCD applet settings
+Comment=Choose the weather source and places shown on the SpacePilot Pro LCD
+Exec="@BIN@/lcdweather" --configure
+Icon=weather-few-clouds
+Terminal=false
+Categories=Settings;

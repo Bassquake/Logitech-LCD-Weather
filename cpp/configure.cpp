@@ -4,12 +4,11 @@
 #include "configure.hpp"
 #include <commctrl.h>
 #include <algorithm>
+#include "places.hpp"
 #include "resource.h"
 #include "version.h"
 
 namespace {
-
-struct Found { std::string name, label, region; long long id; double lat, lon; };
 
 struct Dialog {
     Config cfg;
@@ -118,32 +117,18 @@ struct Dialog {
         const std::string text = trimmed(textOf(IDC_QUERY));
         if (text.empty()) return;
         HCURSOR old = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-        HttpResponse r = httpsGet("https://geocoding-api.open-meteo.com/v1/search?name=" + urlEncode(text) +
-                                  "&count=10&language=en&format=json");
+        std::string error;
+        std::vector<Found> results;
+        try { results = searchPlaces(text); }
+        catch (const std::exception &e) { error = e.what(); }
         SetCursor(old);
-        Json doc;
-        if (!r.ok() || !Json::parse(r.body, doc)) {
-            message("Place search failed:\n" + (r.error.empty() ? "unreadable response" : r.error), MB_ICONERROR);
+        if (!error.empty()) {
+            message("Place search failed:\n" + error, MB_ICONERROR);
             return;
         }
-        found.clear();
+        found = results;
         SendMessageW(item(IDC_RESULTS), LB_RESETCONTENT, 0, 0);
-        for (const auto &p : doc["results"].items) {
-            Found f;
-            f.name = p["name"].str();
-            f.region = p["admin1"].str(p["country_code"].str());
-            f.id = (long long)p["id"].num().value_or(0);
-            f.lat = p["latitude"].num().value_or(0);
-            f.lon = p["longitude"].num().value_or(0);
-            f.label = f.name;
-            for (const char *k : {"admin1", "country"}) {
-                std::string part = p[k].str();
-                if (!part.empty()) f.label += ", " + part;
-            }
-            if (f.name.empty()) continue;
-            addString(IDC_RESULTS, LB_ADDSTRING, f.label);
-            found.push_back(f);
-        }
+        for (const auto &f : found) addString(IDC_RESULTS, LB_ADDSTRING, f.label);
         if (found.empty()) addString(IDC_RESULTS, LB_ADDSTRING, "(no places found)");
         else SendMessageW(item(IDC_RESULTS), LB_SETCURSEL, 0, 0);
     }
@@ -151,24 +136,7 @@ struct Dialog {
     void addFound() {
         const int i = selected(IDC_RESULTS);
         if (i < 0 || i >= (int)found.size()) return;
-        const Found &f = found[i];
-        auto taken = [&](const std::string &n) {
-            for (const auto &l : cfg.locations)
-                if (l.name == n) return true;
-            return false;
-        };
-        std::string name;
-        for (const auto &l : cfg.locations)
-            if (l.geonames == f.id) name = l.name;   // already saved: reuse it
-        if (name.empty()) {
-            name = f.name;
-            if (taken(name)) name = f.name + " (" + f.region + ")";
-            const std::string base = name;
-            for (int k = 2; taken(name); k++) name = base + " " + std::to_string(k);
-            cfg.locations.push_back({name, f.id, f.lat, f.lon});
-        }
-        if (!cfg.isActive(name)) cfg.active.push_back(name);
-        refresh(name);
+        refresh(addPlace(cfg, found[i]));
     }
 
     void save() {

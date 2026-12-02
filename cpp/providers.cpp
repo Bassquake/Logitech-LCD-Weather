@@ -1,6 +1,7 @@
 #include "providers.hpp"
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace {
 
@@ -14,9 +15,8 @@ std::string compass(const Json &deg) {
 }
 
 std::string localStamp(const char *pattern) {
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    return format(pattern, t.wYear, t.wMonth, t.wDay, t.wHour);
+    const LocalTime t = localNow();
+    return format(pattern, t.year, t.month, t.day, t.hour);
 }
 
 Json getJson(const std::string &url, const std::vector<std::string> &headers = {}, bool secret = false) {
@@ -100,12 +100,10 @@ Value windSpeed(const Json &metresPerSec, const std::string &units) {
 
 // "2026-12-02T14:00Z" (UTC) -> local "HH:MM"
 std::string localHour(const std::string &utc) {
-    SYSTEMTIME u = {}, l = {};
-    int y, mo, d, h, mi;
-    if (sscanf_s(utc.c_str(), "%d-%d-%dT%d:%d", &y, &mo, &d, &h, &mi) != 5) return "";
-    u.wYear = (WORD)y; u.wMonth = (WORD)mo; u.wDay = (WORD)d; u.wHour = (WORD)h; u.wMinute = (WORD)mi;
-    if (!SystemTimeToTzSpecificLocalTime(nullptr, &u, &l)) return "";
-    return format("%02d:%02d", l.wHour, l.wMinute);
+    LocalTime t = {};
+    if (sscanf(utc.c_str(), "%d-%d-%dT%d:%d", &t.year, &t.month, &t.day, &t.hour, &t.minute) != 5) return "";
+    if (!utcToLocal(t)) return "";
+    return format("%02d:%02d", t.hour, t.minute);
 }
 
 const Json &series(const Json &doc) { return doc["features"].at(0)["properties"]["timeSeries"]; }
@@ -135,11 +133,11 @@ void logDaily(const Json &daily, const Weather &w) {
     bool incomplete = s.size() && w.days.empty();
     for (const auto &d : w.days) incomplete = incomplete || !d.max || !d.min || !d.wtype;
     if (incomplete) logWarn("Met Office daily: some expected values were not found; see metoffice_daily.json");
-    writeFile(logDir() + L"\\metoffice_daily.json", daily.dump());
+    writeFile(logFile("metoffice_daily.json"), daily.dump());
 }
 
 Weather fetchMetOffice(const Location &loc, const std::string &units, std::string key) {
-    if (key.empty()) key = narrow(envVar(L"MET_OFFICE_API_KEY"));
+    if (key.empty()) key = envString("MET_OFFICE_API_KEY");
     if (key.empty()) throw MissingKey();
     if (key.find_first_of("\r\n") != std::string::npos) throw std::runtime_error("API key contains a line break");
     std::string query = format("?latitude=%.6f&longitude=%.6f&includeLocationName=true&excludeParameterMetadata=true",
@@ -263,9 +261,8 @@ Weather parseOpenMeteo(const Json &doc, const std::string &units) {
 Weather parseMetOffice(const Json &hourlyDoc, const Json &dailyDoc, const std::string &units) {
     const Json &hours = series(hourlyDoc);
     if (!hours.size()) throw std::runtime_error("no forecast in response");
-    SYSTEMTIME t;
-    GetSystemTime(&t);
-    const std::string now = format("%04d-%02d-%02dT%02d:%02dZ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    const LocalTime t = utcNow();
+    const std::string now = format("%04d-%02d-%02dT%02d:%02dZ", t.year, t.month, t.day, t.hour, t.minute);
     size_t idx = 0;   // latest slot not after now (same fixed format, so text order is time order)
     for (size_t i = 0; i < hours.size(); i++)
         if (hours.at(i)["time"].str() <= now) idx = i;

@@ -7,7 +7,7 @@ enum { NOTE_NONE = 0, NOTE_CLOSE_CONNECTION = 3, NOTE_TERMINATE = 6 };   // LGLC
 
 class Lcd {
 public:
-    explicit Lcd(const wchar_t *name);   // waits for LCD Manager if it isn't running yet
+    explicit Lcd(const std::string &name);   // waits for LCD Manager if it isn't running yet
     ~Lcd();
     void reconnect();
     bool opened() const;
@@ -17,7 +17,7 @@ public:
     bool takeConfigure();        // true once after LCD Manager's Configure button
 
 private:
-    const wchar_t *name;
+    const PathString name;
     void connect();
     void close();
 };

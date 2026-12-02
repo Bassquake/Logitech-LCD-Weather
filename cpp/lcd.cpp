@@ -14,7 +14,7 @@ DWORD WINAPI onNotify(int, const PVOID, DWORD code, DWORD, DWORD, DWORD, DWORD) 
 DWORD WINAPI onConfigure(int, const PVOID) { g_configure = true; return 0; }
 }
 
-Lcd::Lcd(const wchar_t *friendlyName) : name(friendlyName) { connect(); }
+Lcd::Lcd(const std::string &friendlyName) : name(widen(friendlyName)) { connect(); }
 Lcd::~Lcd() { close(); }
 
 void Lcd::connect() {
@@ -23,7 +23,7 @@ void Lcd::connect() {
         if (rc == ERROR_SUCCESS || rc == ERROR_ALREADY_INITIALIZED) {
             lgLcdConnectContextExW ctx;
             ZeroMemory(&ctx, sizeof ctx);
-            ctx.appFriendlyName = name;      // LCD Manager may keep the pointer
+            ctx.appFriendlyName = name.c_str();   // LCD Manager may keep the pointer
             ctx.isPersistent = TRUE;         // stay listed in LCD Manager when not running
             ctx.isAutostartable = TRUE;
             ctx.connection = LGLCD_INVALID_CONNECTION;

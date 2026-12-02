@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include <algorithm>
 #include <thread>
 #include "version.h"
 
@@ -14,13 +15,9 @@ std::string num(const Value &v, const char *suffix = "", const char *missing = "
 
 std::string dayName(const std::string &date) {   // "2026-12-02" -> "Wed"
     int y, m, d;
-    if (sscanf_s(date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return "";
-    SYSTEMTIME t = {};
-    t.wYear = (WORD)y; t.wMonth = (WORD)m; t.wDay = (WORD)d;
-    FILETIME f;
-    if (!SystemTimeToFileTime(&t, &f) || !FileTimeToSystemTime(&f, &t)) return "";
+    if (sscanf(date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return "";
     static const char *const names[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-    return names[t.wDayOfWeek % 7];
+    return names[weekdayOf(y, m, d)];
 }
 
 void dropLastChar(std::string &s) {   // one whole UTF-8 character
@@ -66,7 +63,7 @@ App::Entry App::entry() const {
     return it == shared->cache.end() ? Entry() : it->second;
 }
 
-void App::restartCycle() { deadline = GetTickCount64() + (ULONGLONG)cfg.cycleSecs * 1000; }
+void App::restartCycle() { deadline = tickMs() + (uint64_t)cfg.cycleSecs * 1000; }
 
 void App::step(int delta) {
     const int n = (int)cfg.active.size();
@@ -82,14 +79,14 @@ void App::step(int delta) {
 
 void App::tick() {
     if (screen != Screen::Main || cfg.active.size() < 2) restartCycle();
-    else if (GetTickCount64() >= deadline) step(1);
+    else if (tickMs() >= deadline) step(1);
 }
 
 // ---- fetching
-ULONGLONG App::refreshMillis() const {
-    ULONGLONG secs = 15 * 60;
+uint64_t App::refreshMillis() const {
+    uint64_t secs = 15 * 60;
     if (cfg.provider == "met")   // free plan: 360 calls/day, 2 calls per refresh
-        secs = std::max<ULONGLONG>(30 * 60, cfg.active.size() * 2 * 86400 / 300);
+        secs = std::max<uint64_t>(30 * 60, cfg.active.size() * 2 * 86400 / 300);
     return secs * 1000;
 }
 
@@ -111,7 +108,7 @@ void App::fetch(std::shared_ptr<Shared> s, Config cfg, Location loc, std::string
     Entry &old = s->cache[key];
     if (data) { old.data = data; old.error.clear(); }
     else old.error = old.data ? "" : error;   // keep showing the last good data if a refresh fails
-    old.at = GetTickCount64();
+    old.at = tickMs();
     s->fetching = false;
     s->changed = true;
 }
@@ -122,7 +119,7 @@ void App::maybeRefresh() {
     std::vector<std::string> order = {cfg.location};   // current place first
     for (const auto &n : cfg.active)
         if (n != cfg.location) order.push_back(n);
-    const ULONGLONG now = GetTickCount64();
+    const uint64_t now = tickMs();
     for (const auto &name : order) {
         const std::string key = keyFor(name);
         auto it = shared->cache.find(key);
@@ -264,9 +261,8 @@ void App::render(Canvas &c) {
 }
 
 void App::drawHeader(Canvas &c) {
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    const std::string clock = format("%02d:%02d", t.wHour, t.wMinute);
+    const LocalTime t = localNow();
+    const std::string clock = format("%02d:%02d", t.hour, t.minute);
     const float cw = c.width(clock, Face::Mid);
     c.text(LCD_W - 14 - cw, 8, clock, Face::Mid, DIM);
     float right = LCD_W - 14 - cw - 8;
@@ -332,9 +328,7 @@ void App::drawHourly(Canvas &c, const Weather &w) {
         c.text(14, 100, "No hourly forecast available", Face::Mid, FG);
         return;
     }
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    const std::string thisHour = format("%02d", t.wHour);
+    const std::string thisHour = format("%02d", localNow().hour);
     const int cw = (LCD_W - 16) / 4, ch = 94;
     for (size_t i = 0; i < w.hours.size() && i < 8; i++) {
         const Hour &h = w.hours[i];

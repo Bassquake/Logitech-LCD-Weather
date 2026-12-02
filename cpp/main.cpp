@@ -27,7 +27,7 @@ void openConfigure() {   // a separate process, so the LCD keeps updating while 
 }
 
 void run() {
-    Lcd lcd(L"Weather");
+    Lcd lcd("Weather");
     Canvas canvas;
     App app(loadConfig());
     logInfo("started, version " VER_STR);

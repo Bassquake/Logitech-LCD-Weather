@@ -36,7 +36,7 @@ private:
     struct Entry {
         std::shared_ptr<const Weather> data;
         std::string error;
-        ULONGLONG at = 0;
+        uint64_t at = 0;
     };
     struct Shared {   // touched by the fetch thread; outlives the App if a fetch is still running
         std::mutex m;
@@ -53,13 +53,13 @@ private:
     std::vector<Option> options;
     int sel = 0;
     bool dirty = true, hourlyPage = false;
-    ULONGLONG deadline = 0;
+    uint64_t deadline = 0;
 
     std::string keyFor(const std::string &place) const;
     Entry entry() const;
     void step(int delta);
     void restartCycle();
-    ULONGLONG refreshMillis() const;
+    uint64_t refreshMillis() const;
     static void fetch(std::shared_ptr<Shared> s, Config cfg, Location loc, std::string key);
 
     std::vector<Row> settingsRows() const;

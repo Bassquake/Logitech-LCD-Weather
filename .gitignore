@@ -4,3 +4,5 @@
 cpp/sdk/
 cpp/build/
 cpp/dist/
+linux/build/
+linux/dist/
