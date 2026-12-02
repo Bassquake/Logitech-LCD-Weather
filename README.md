@@ -1,59 +1,98 @@
 # LCDWeather 1.0
 
-A "Weather" applet for the 320x240 colour LCD on SpacePilot Pro / G19 (Logitech GamePanel LCD Manager).
-`LCDWeather.exe` is a small launcher hosting Python and running `weather.pyw`;
-`lglcd_bridge.dll` wraps the LCD SDK.
+A "Weather" applet for the 320x240 colour LCD on the SpacePilot Pro (QVGA devices such as the G19 use the same
+interface, but are untested), running under Logitech GamePanel LCD Manager.
+
+It is a single native C++ program, `LCDWeather.exe` (about 400 KB). It needs no Python, runtime installer or extra
+DLLs: only Windows and Logitech LCD Manager.
 
 ![Onscreen!](https://github.com/Bassquake/Logitech-LCD-Weather/blob/main/assets/20261201_181857.jpg)
 
-Simply copy LCDWeather.exe (as admin) from Releases to **C:\Program Files\Logitech\GamePanel Software\LCD Manager\Applets\**. LCD Manager lists it as "Weather" and starts it at login.
+## Install
 
-## Status 
+Copy `LCDWeather.exe` from Releases (as admin) into
+**C:\Program Files\Logitech\GamePanel Software\LCD Manager\Applets\\** and run it once with LCD Manager running.
+LCD Manager lists it as "Weather" and starts it at login.
 
-BBC Weather works: current conditions, feels-like, wind/humidity/rain chance and a 4-day
-outlook, refreshed every 15 minutes (`bbc.py`, using the unofficial JSON endpoints behind bbc.co.uk/weather).
+When replacing an older copy, stop the running `LCDWeather.exe` first (Task Manager), or Windows will not let you
+overwrite it.
 
-The Met Office source (`metoffice.py`, Weather DataHub Global Spot API) needs a free API key from
-datahub.metoffice.gov.uk: put it in `met_office_api_key` in `config.json`. It refreshes every 30 minutes
-(free plan: 360 calls/day).
+## Features
 
-A third source, Open-Meteo (`openmeteo.py`), needs no key: it uses the UK Met Office model by default
-(`open_meteo_model` in `config.json`; use `best_match` outside the UK). Settings (source, location, units) are on the LCD:
-OK or Menu opens them; they are saved to `%APPDATA%\Weather\config.json`, where you can also add locations
-(name + GeoNames id + lat/lon).
+- Current conditions: temperature, description, feels-like, wind, humidity, chance of rain, sunrise and sunset
+  (sunrise/sunset are not available from the Met Office source)
+- 4-day outlook
+- Next 8 hours: time, icon, temperature and chance of rain
+- Any number of places, searched worldwide, with automatic cycling every 1s, 5s, 10s, 1m, 10m, 30m or 1hr
+- Celsius with km/h, or Fahrenheit with mph
+- Three weather sources
 
-## Build / install
-1. `install.cmd` – installs Pillow, writes `%APPDATA%\Weather\Weather.ini` (Python home + script path).
-2. `bridge\build.cmd` – builds `lglcd_bridge.dll` and `LCDWeather.exe` (needs Visual Studio Build Tools).
-3. Copy `LCDWeather.exe` (as admin) to `C:\Program Files\Logitech\GamePanel Software\LCD Manager\Applets\`.
-   LCD Manager lists it as "Weather" and starts it at login.
+## Weather sources
 
-Log: `%LOCALAPPDATA%\Weather\weather.log` (`LCDWeather.exe --debug` logs buttons).
+| Source | API key | Refresh | Notes |
+|---|---|---|---|
+| BBC Weather (default) | none | 15 minutes | Uses the unofficial JSON endpoints behind bbc.co.uk/weather, which may change without notice |
+| Open-Meteo | none | 15 minutes | [open-meteo.com](https://open-meteo.com), free for non-commercial use. Uses the UK Met Office model; set `open_meteo_model` to `best_match` in `config.json` outside the UK |
+| Met Office | free [DataHub](https://datahub.metoffice.gov.uk) key | 30 minutes or more | Site-specific forecast API. Refreshes less often as places are added, to stay within the free 360 calls a day. **Not yet tested against the live API** |
+
+## Using it on the LCD
+
+| Button | Main screen | Settings screens |
+|---|---|---|
+| Up / Down | Switch between current conditions and the next 8 hours | Move the highlight |
+| Left / Right | Previous / next place | Back / select |
+| OK | Open Settings | Select (in Places, toggles a place on or off) |
+| Cancel | | Back |
+| Menu | Open Settings | Return to the main screen |
+
+With two or more places, the header shows which one is on screen (`1/3`) and the applet moves to the next when the
+cycle time is up.
 
 ## Configure
-In LCD Manager select Weather and click **Configure...** (`configure.py`, run as `LCDWeather.exe --configure`):
-pick the source, search for any place worldwide (Open-Meteo geocoder), choose units and enter the Met Office
-key. The applet reloads the saved `config.json` automatically.
 
-## Path shown in LCD Manager
-LCD Manager records the path of the exe that first registered the applet. Always start the copy in
-`...\LCD Manager\Applets` (not the one in this folder) while LCD Manager is running, or it will list the wrong
-path. To fix it: stop the applet, right-click it in LCD Manager > Remove, then start the Applets copy.
+In LCD Manager select Weather and click **Configure...** (or run `LCDWeather.exe --configure`) to:
 
-## Several places
-Configure lets you add any number of places (saved list or worldwide search), reorder them and pick a cycle
-time (1s, 5s, 10s, 1m, 10m, 30m, 1hr). With two or more, the main screen shows `n/total` and a countdown
-in the header and moves to the next place when it reaches zero; Left/Right step through them by hand.
-On the LCD, Settings > Places toggles places on/off. Met Office refreshes less often as places are added
-(to stay under the free 360 calls/day).
+- choose the weather source and enter the Met Office API key
+- add places (from the saved list or a worldwide search), reorder and remove them
+- set the cycle time and units
 
-## Pages
-On the main screen, Up/Down switch between the current conditions and the next 8 hours (time, icon, temperature,
-chance of rain). Left/Right (or the cycle timer) change place and keep the page you are on.
+The running applet picks up the saved settings automatically.
 
-## Portable release
+## Files
 
-`bridge\build.cmd`, then `powershell -File package.ps1` builds `dist\LCDWeather-v<ver>.zip`: the launcher plus a
-`LCDWeather\` folder holding the scripts, `lglcd_bridge.dll`, Pillow and a trimmed Python runtime. If
-`LCDWeather\python\` sits next to the exe, the launcher uses it and ignores `Weather.ini`, so nothing else
-needs installing (only Logitech LCD Manager). On the target PC, unzip and run `Install.cmd` as administrator.
+| File | Contents |
+|---|---|
+| `%APPDATA%\Weather\config.json` | Settings and places (name, GeoNames id, latitude, longitude). The Met Office key is stored here as plain text |
+| `%LOCALAPPDATA%\Weather\weather.log` | Log; run with `--debug` to also log button presses |
+| `%LOCALAPPDATA%\Weather\metoffice_daily.json` | Last Met Office daily response, for troubleshooting |
+
+The Met Office key can also be supplied in the `MET_OFFICE_API_KEY` environment variable.
+
+## Troubleshooting
+
+**Nothing on the LCD.** Check that LCD Manager (`LCDMon.exe`) is running. The applet waits for it and logs
+`connecting to LCD Manager failed ... retrying` until it appears.
+
+**LCD Manager shows the wrong path for the applet.** It records the path of the exe that first registered. Stop the
+applet, right-click Weather in LCD Manager > Remove, then start the copy in the `Applets` folder.
+
+## Building
+
+Requirements: Visual Studio Build Tools with the C++ workload and Windows SDK, and LCD Manager installed (the build
+takes the Logitech LCD SDK from the zip that ships with it).
+
+```
+cpp\build.cmd
+```
+
+The result is `cpp\build\LCDWeather.exe`. The version number lives in `cpp\version.h`.
+
+| Source file | Purpose |
+|---|---|
+| `main.cpp` | Entry point and main loop |
+| `app.cpp` | Screens, buttons, cycling and background fetching |
+| `providers.cpp` | BBC, Open-Meteo and Met Office |
+| `canvas.cpp` | Drawing and weather icons (GDI+) |
+| `configure.cpp`, `app.rc` | Configure dialog and resources |
+| `lcd.cpp` | Logitech LCD SDK |
+| `common.cpp`, `json.hpp` | HTTPS (WinHTTP), settings, logging and JSON |

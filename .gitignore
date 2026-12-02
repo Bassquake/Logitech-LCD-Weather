@@ -1,9 +1,5 @@
 *.exe
 *.bak
 *.zip
-__pycache__/
-bridge/sdk/
-bridge/*.ico
-defaults.h
-lib/
-dist/
+cpp/sdk/
+cpp/build/
