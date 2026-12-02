@@ -3,3 +3,4 @@
 *.zip
 cpp/sdk/
 cpp/build/
+cpp/dist/

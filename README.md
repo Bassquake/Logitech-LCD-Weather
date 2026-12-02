@@ -10,7 +10,8 @@ DLLs: only Windows and Logitech LCD Manager.
 
 ## Install
 
-Copy `LCDWeather.exe` from Releases (as admin) into
+Download the zip from Releases, unzip it and run `Install.cmd` as administrator. Or copy `LCDWeather.exe` (as admin)
+into
 **C:\Program Files\Logitech\GamePanel Software\LCD Manager\Applets\\** and run it once with LCD Manager running.
 LCD Manager lists it as "Weather" and starts it at login.
 
@@ -85,7 +86,14 @@ takes the Logitech LCD SDK from the zip that ships with it).
 cpp\build.cmd
 ```
 
-The result is `cpp\build\LCDWeather.exe`. The version number lives in `cpp\version.h`.
+The result is `cpp\build\LCDWeather.exe`. To make a release, then run
+
+```
+powershell -ExecutionPolicy Bypass -File cpp\package.ps1
+```
+
+which builds `cpp\dist\LCDWeather-v<ver>\` (the exe and `Install.cmd`) and a zip of it. The version number lives in
+`cpp\version.h`.
 
 | Source file | Purpose |
 |---|---|
